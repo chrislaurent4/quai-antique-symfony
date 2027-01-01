@@ -11,31 +11,68 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Serializer\SerializerInterface;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+
+
 #[Route('/api/restaurant', name: 'app_api_restaurant_')]
 class RestaurantController extends AbstractController
 {
     private RestaurantRepository $restaurantRepository;
     private EntityManagerInterface $entityManager;
+    private SerializerInterface $serializer;
 
-    public function __construct(RestaurantRepository $restaurantRepository, EntityManagerInterface $entityManager)
-    {
+    public function __construct(
+        RestaurantRepository $restaurantRepository,
+        EntityManagerInterface $entityManager,
+        SerializerInterface $serializer
+    ) {
         $this->restaurantRepository = $restaurantRepository;
         $this->entityManager = $entityManager;
+        $this->serializer = $serializer;
     }
 
-    #[Route('', name: 'new', methods: ['POST'])]
-    public function new(): JsonResponse
+  #[Route('', name: 'new', methods: ['POST'])]
+    public function new(Request $request): JsonResponse
     {
-        $restaurant = new Restaurant();
+        try {
+            $restaurant = $this->serializer->deserialize(
+                $request->getContent(),
+                Restaurant::class,
+                'json',
+                [
+                    'groups' => ['restaurant:write'],
+                    'allow_extra_attributes' => false
+                ]
+            );
+        } catch (\Symfony\Component\Serializer\Exception\ExceptionInterface $e) {
+            return $this->json([
+                'message' => 'Données JSON invalides.'
+            ], 400);
+        }
 
+        // Vérification des champs obligatoires
+        if (
+            trim($restaurant->getName() ?? '') === '' ||
+            mb_strlen($restaurant->getName()) > 32 ||
+            trim($restaurant->getDescription() ?? '') === '' ||
+            empty($restaurant->getAmOpeningTime()) ||
+            empty($restaurant->getPmOpeningTime()) ||
+            $restaurant->getMaxGuest() === null ||
+            $restaurant->getMaxGuest() < 1 ||
+            $restaurant->getMaxGuest() > 32767
+        ) {
+            return $this->json([
+                'message' => 'Champs obligatoires manquants ou invalides.'
+            ], 422);
+        }
+
+        // Génération des données système
         $restaurant->setUuid(Uuid::v4()->toRfc4122());
-        $restaurant->setName('Quai Antique');
-        $restaurant->setDescription('Restaurant gastronomique savoyard');
-        $restaurant->setAmOpeningTime(['12:00', '14:00']);
-        $restaurant->setPmOpeningTime(['19:00', '22:00']);
-        $restaurant->setMaxGuest(50);
         $restaurant->setCreatedAt(new DateTimeImmutable());
 
+        // Enregistrement en base de données
         $this->entityManager->persist($restaurant);
 
         try {
@@ -46,14 +83,30 @@ class RestaurantController extends AbstractController
             ], 409);
         }
 
-        return $this->json([
-            'message' => 'Restaurant créé avec succès',
-            'id' => $restaurant->getId(),
-            'uuid' => $restaurant->getUuid(),
-            'name' => $restaurant->getName()
-        ], 201);
+        // Sérialisation du restaurant créé
+        $jsonContent = $this->serializer->serialize(
+            $restaurant,
+            'json',
+            [
+                'groups' => ['restaurant:read'],
+                'datetime_format' => 'Y-m-d H:i:s'
+            ]
+        );
 
-    }
+        // Génération de l'URL du restaurant
+        $location = $this->generateUrl(
+            'app_api_restaurant_show',
+            ['id' => $restaurant->getId()],
+            UrlGeneratorInterface::ABSOLUTE_URL
+        );
+
+        return new JsonResponse(
+            $jsonContent,
+            201,
+            ['Location' => $location],
+            true
+        );
+    }   
 
    #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
     public function show(int $id): JsonResponse
