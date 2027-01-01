@@ -132,7 +132,7 @@ class RestaurantController extends AbstractController
         }  
      
     #[Route('/{id}', name: 'edit', methods: ['PUT'], requirements: ['id' => '\d+'])]
-    public function edit(int $id): JsonResponse
+    public function edit(int $id, Request $request): JsonResponse
     {
         $restaurant = $this->restaurantRepository->find($id);
 
@@ -142,8 +142,39 @@ class RestaurantController extends AbstractController
             ], 404);
         }
 
-        $restaurant->setName('Le Quai Antique');
-        $restaurant->setMaxGuest(60);
+        
+        try {
+            $this->serializer->deserialize(
+                $request->getContent(),
+                Restaurant::class,
+                'json',
+                [
+                    'groups' => ['restaurant:write'],
+                    'object_to_populate' => $restaurant,
+                    'allow_extra_attributes' => false
+                ]
+            );
+        } catch (\Symfony\Component\Serializer\Exception\ExceptionInterface $e) {
+            return $this->json([
+                'message' => 'Données JSON invalides.'
+            ], 400);
+        }
+          // Vérification des champs obligatoires
+        if (
+            trim($restaurant->getName() ?? '') === '' ||
+            mb_strlen($restaurant->getName()) > 32 ||
+            trim($restaurant->getDescription() ?? '') === '' ||
+            empty($restaurant->getAmOpeningTime()) ||
+            empty($restaurant->getPmOpeningTime()) ||
+            $restaurant->getMaxGuest() === null ||
+            $restaurant->getMaxGuest() < 1 ||
+            $restaurant->getMaxGuest() > 32767
+        ) {
+            return $this->json([
+                'message' => 'Champs obligatoires manquants ou invalides.'
+            ], 422);
+        }
+
         $restaurant->setUpdatedAt(new DateTimeImmutable());
 
         try {
@@ -154,13 +185,16 @@ class RestaurantController extends AbstractController
             ], 409);
         }
 
-        return $this->json([
-            'message' => 'Restaurant modifié avec succès',
-            'id' => $restaurant->getId(),
-            'name' => $restaurant->getName(),
-            'maxGuest' => $restaurant->getMaxGuest(),
-            'updatedAt' => $restaurant->getUpdatedAt()?->format('Y-m-d H:i:s')
-        ], 200);
+          $jsonContent = $this->serializer->serialize(
+            $restaurant,
+            'json',
+            [
+                'groups' => ['restaurant:read'],
+                'datetime_format' => 'Y-m-d H:i:s'
+            ]
+        );
+
+        return new JsonResponse($jsonContent, 200, [], true);
     }
 
      #[Route('/{id}', name: 'delete', methods: ['DELETE'], requirements: ['id' => '\d+'])]
