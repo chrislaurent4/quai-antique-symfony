@@ -119,19 +119,18 @@ class RestaurantController extends AbstractController
             ], 404);
         }
 
-        return $this->json([
-            'id' => $restaurant->getId(),
-            'uuid' => $restaurant->getUuid(),
-            'name' => $restaurant->getName(),
-            'description' => $restaurant->getDescription(),
-            'amOpeningTime' => $restaurant->getAmOpeningTime(),
-            'pmOpeningTime' => $restaurant->getPmOpeningTime(),
-            'maxGuest' => $restaurant->getMaxGuest(),
-            'createdAt' => $restaurant->getCreatedAt()?->format('Y-m-d H:i:s'),
-            'updatedAt' => $restaurant->getUpdatedAt()?->format('Y-m-d H:i:s')
-        ], 200);
-    }
-    
+     $jsonContent = $this->serializer->serialize(
+            $restaurant,
+            'json',
+            [
+                'groups' => ['restaurant:read'],
+                'datetime_format' => 'Y-m-d H:i:s'
+            ]
+        );
+
+        return new JsonResponse($jsonContent, 200, [], true);  
+        }  
+     
     #[Route('/{id}', name: 'edit', methods: ['PUT'], requirements: ['id' => '\d+'])]
     public function edit(int $id): JsonResponse
     {
