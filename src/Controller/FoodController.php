@@ -113,15 +113,16 @@ class FoodController extends AbstractController
             ], 404);
         }
 
-        return $this->json([
-            'id' => $food->getId(),
-            'uuid' => $food->getUuid(),
-            'title' => $food->getTitle(),
-            'description' => $food->getDescription(),
-            'price' => $food->getPrice(),
-            'createdAt' => $food->getCreatedAt()?->format('Y-m-d H:i:s'),
-            'updatedAt' => $food->getUpdatedAt()?->format('Y-m-d H:i:s')
-        ], 200);
+     $jsonContent = $this->serializer->serialize(
+            $food,
+            'json',
+            [
+                'groups' => ['food:read'],
+                'datetime_format' => 'Y-m-d H:i:s'
+            ]
+        );
+
+        return new JsonResponse($jsonContent, 200, [], true);   
     }
 
     #[Route('/{id}', name: 'edit', methods: ['PUT'], requirements: ['id' => '\d+'])]
