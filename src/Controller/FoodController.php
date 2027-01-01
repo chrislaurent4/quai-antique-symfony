@@ -126,7 +126,7 @@ class FoodController extends AbstractController
     }
 
     #[Route('/{id}', name: 'edit', methods: ['PUT'], requirements: ['id' => '\d+'])]
-    public function edit(int $id): JsonResponse
+    public function edit(int $id, Request $request): JsonResponse
     {
         $food = $this->foodRepository->find($id);
 
@@ -135,9 +135,36 @@ class FoodController extends AbstractController
                 'message' => 'Plat introuvable'
             ], 404);
         }
-
-        $food->setTitle('Tartiflette traditionnelle');
-        $food->setPrice(20);
+ try {
+            $this->serializer->deserialize(
+                $request->getContent(),
+                Food::class,
+                'json',
+                [
+                    'groups' => ['food:write'],
+                    'object_to_populate' => $food,
+                    'allow_extra_attributes' => false
+                ]
+            );
+        } catch (\Symfony\Component\Serializer\Exception\ExceptionInterface $e) {
+            return $this->json([
+                'message' => 'Données JSON invalides.'
+            ], 400);
+        }
+        
+ // Vérification des champs obligatoires
+        if (
+            trim($food->getTitle() ?? '') === '' ||
+            mb_strlen($food->getTitle()) > 64 ||
+            trim($food->getDescription() ?? '') === '' ||
+            $food->getPrice() === null ||
+            $food->getPrice() < 1 ||
+            $food->getPrice() > 32767
+        ) {
+            return $this->json([
+                'message' => 'Champs obligatoires manquants ou invalides.'
+            ], 422);
+        }
         $food->setUpdatedAt(new DateTimeImmutable());
 
         try {
@@ -148,13 +175,16 @@ class FoodController extends AbstractController
             ], 409);
         }
 
-        return $this->json([
-            'message' => 'Plat modifié avec succès',
-            'id' => $food->getId(),
-            'title' => $food->getTitle(),
-            'price' => $food->getPrice(),
-            'updatedAt' => $food->getUpdatedAt()?->format('Y-m-d H:i:s')
-        ], 200);
+        $jsonContent = $this->serializer->serialize(
+            $food,
+            'json',
+            [
+                'groups' => ['food:read'],
+                'datetime_format' => 'Y-m-d H:i:s'
+            ]
+        );
+
+        return new JsonResponse($jsonContent, 200, [], true);
     }
 
     #[Route('/{id}', name: 'delete', methods: ['DELETE'], requirements: ['id' => '\d+'])]
