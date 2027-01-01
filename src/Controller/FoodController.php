@@ -10,27 +10,62 @@ use Symfony\Component\Uid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Serializer\SerializerInterface;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+
 #[Route('/api/food', name: 'app_api_food_')]
 class FoodController extends AbstractController
 {
     private FoodRepository $foodRepository;
     private EntityManagerInterface $entityManager;
+    private SerializerInterface $serializer;
 
-    public function __construct(FoodRepository $foodRepository, EntityManagerInterface $entityManager)
-    {
+    public function __construct(
+        FoodRepository $foodRepository,
+        EntityManagerInterface $entityManager,
+        SerializerInterface $serializer
+    ) {
         $this->foodRepository = $foodRepository;
         $this->entityManager = $entityManager;
+        $this->serializer = $serializer;
     }
 
-     #[Route('', name: 'new', methods: ['POST'])]
-    public function new(): JsonResponse
+    #[Route('', name: 'new', methods: ['POST'])]
+    public function new(Request $request): JsonResponse
     {
-        $food = new Food();
+        try {
+            $food = $this->serializer->deserialize(
+                $request->getContent(),
+                Food::class,
+                'json',
+                [
+                    'groups' => ['food:write'],
+                    'allow_extra_attributes' => false
+                ]
+            );
+        } catch (\Symfony\Component\Serializer\Exception\ExceptionInterface $e) {
+            return $this->json([
+                'message' => 'Données JSON invalides.'
+            ], 400);
+        }
+
+        // Vérifier les données avant de les enregistrer.
+        if (
+            !$food instanceof Food ||
+            trim($food->getTitle() ?? '') === '' ||
+            mb_strlen($food->getTitle()) > 64 ||
+            trim($food->getDescription() ?? '') === '' ||
+            $food->getPrice() === null ||
+            $food->getPrice() < 1 ||
+            $food->getPrice() > 32767
+        ) {
+            return $this->json([
+                'message' => 'Champs obligatoires manquants ou invalides.'
+            ], 422);
+        }
 
         $food->setUuid(Uuid::v4()->toRfc4122());
-        $food->setTitle('Tartiflette savoyarde');
-        $food->setDescription('Pommes de terre, reblochon, lardons et oignons');
-        $food->setPrice(18);
         $food->setCreatedAt(new DateTimeImmutable());
 
         $this->entityManager->persist($food);
@@ -43,19 +78,34 @@ class FoodController extends AbstractController
             ], 409);
         }
 
-        return $this->json([
-            'message' => 'Plat créé avec succès',
-            'id' => $food->getId(),
-            'uuid' => $food->getUuid(),
-            'title' => $food->getTitle(),
-            'price' => $food->getPrice()
-        ], 201);
+        // Renvoyer le plat créé et son URL de consultation.
+        $jsonContent = $this->serializer->serialize(
+            $food,
+            'json',
+            [
+                'groups' => ['food:read'],
+                'datetime_format' => 'Y-m-d H:i:s'
+            ]
+        );
+
+        $location = $this->generateUrl(
+            'app_api_food_show',
+            ['id' => $food->getId()],
+            UrlGeneratorInterface::ABSOLUTE_URL
+        );
+
+        return new JsonResponse(
+            $jsonContent,
+            201,
+            ['Location' => $location],
+            true
+        );
     }
 
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
     public function show(int $id): JsonResponse
     {
-         $food = $this->foodRepository->find($id);
+        $food = $this->foodRepository->find($id);
 
         if (!$food) {
             return $this->json([
@@ -77,7 +127,7 @@ class FoodController extends AbstractController
     #[Route('/{id}', name: 'edit', methods: ['PUT'], requirements: ['id' => '\d+'])]
     public function edit(int $id): JsonResponse
     {
-          $food = $this->foodRepository->find($id);
+        $food = $this->foodRepository->find($id);
 
         if (!$food) {
             return $this->json([
@@ -109,7 +159,7 @@ class FoodController extends AbstractController
     #[Route('/{id}', name: 'delete', methods: ['DELETE'], requirements: ['id' => '\d+'])]
     public function delete(int $id): JsonResponse
     {
-         $food = $this->foodRepository->find($id);
+        $food = $this->foodRepository->find($id);
 
         if (!$food) {
             return $this->json([
